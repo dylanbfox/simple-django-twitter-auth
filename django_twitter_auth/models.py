@@ -35,10 +35,8 @@ class TwitterProfile(models.Model):
 				profile.save()
 				return
 
-			if settings.__dict__['_wrapped'].__dict__.get(
-				'TWITTER_AUTH_RANDOM_PASSWORD', True
-			):
-				password = base64.b64encode(os.urandom(16))
+			if getattr(settings, 'TWITTER_AUTH_RANDOM_PASSWORD', True):
+				password = base64.b64encode(os.urandom(16)).decode('ascii')
 			else:
 				password = ""
 

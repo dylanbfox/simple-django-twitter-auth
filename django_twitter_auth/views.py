@@ -1,23 +1,37 @@
 from django.shortcuts import render, redirect
 from django.conf import settings
 from django.http import HttpResponse, HttpResponseForbidden
-from django.core.urlresolvers import reverse
+try:
+	from django.urls import reverse
+except ImportError:
+	from django.core.urlresolvers import reverse
+try:
+	from django.utils.http import url_has_allowed_host_and_scheme
+	def _is_safe_url(url, host):
+		return url_has_allowed_host_and_scheme(url, allowed_hosts={host})
+except ImportError:
+	from django.utils.http import is_safe_url as _is_safe_url
 from django.contrib.auth import login as django_login
 
 from twython import Twython
 
 from django_twitter_auth.models import TwitterProfile
 
+def _safe_redir_to(request):
+	redir_to = request.GET.get('redir_to', '')
+	if redir_to and _is_safe_url(redir_to, request.get_host()):
+		return redir_to
+	return ''
+
 def login(request):
 	if request.GET.get('denied'):
-		return redirect(request.GET.get('redir_to', '') or '/')
+		return redirect(_safe_redir_to(request) or '/')
 
 	if request.GET.get('oauth_verifier'):
-		temp_token = request.session['oauth_token']
+		temp_token = request.session.get('oauth_token')
 		twitter_token = request.GET.get('oauth_token')
-		if temp_token != twitter_token:
+		if not temp_token or temp_token != twitter_token:
 			return HttpResponseForbidden()
-
 		oauth_verifier = request.GET['oauth_verifier']
 		twitter = Twython(
 			settings.TWITTER_APP_KEY,
@@ -35,21 +49,21 @@ def login(request):
 		# if we updated the tokens, must refresh the instance
 		try:
 			profile.user
-		except:
+		except Exception:
 			profile = TwitterProfile.objects.get(OAUTH_TOKEN=final_auth['oauth_token'])
+			new = False
 
 		profile.user.backend = 'django.contrib.auth.backends.ModelBackend'
 		django_login(request, profile.user)		
 
-		if new and settings.__dict__['_wrapped'].__dict__.get(
-			'TWITTER_NEW_USER_URL', False
-		): 
+		redir_to = _safe_redir_to(request)
+		if new and getattr(settings, 'TWITTER_NEW_USER_URL', False):
 			return redirect(
-				settings.TWITTER_NEW_USER_URL + 
-				"?redir_to=" + request.GET.get('redir_to', '')
+				settings.TWITTER_NEW_USER_URL +
+				"?redir_to=" + redir_to
 			)
 		else:
-			return redirect(request.GET.get('redir_to', '') or '/')
+			return redirect(redir_to or '/')
 
 	twitter = Twython(
 		settings.TWITTER_APP_KEY,
